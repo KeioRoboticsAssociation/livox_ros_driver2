@@ -260,8 +260,7 @@ void Lddc::InitPointcloud2Msg (const StoragePacket &pkg, PointCloud2 &cloud, uin
         point.reflectivity = pkg.points[i].intensity;
         point.tag          = pkg.points[i].tag;
         point.line         = pkg.points[i].line;
-        // Convert per-point offset from nanoseconds to seconds for standard PointCloud2FLOAT64 timestamp fields
-        point.timestamp = static_cast<double> (pkg.points[i].offset_time - pkg.base_time) / 1e9;
+        point.timestamp = static_cast<double> (pkg.points[i].offset_time);
         points.push_back (std::move (point));
     }
     cloud.data.resize (pkg.points_num * sizeof (LivoxPointXyzrtlt));
