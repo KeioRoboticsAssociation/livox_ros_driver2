@@ -138,6 +138,62 @@ void Lddc::PrepareExit (void) {
     }
 }
 
+void Lddc::InitPublishers (void) {
+    if (!lds_) {
+        std::cout << "lds is not registered" << std::endl;
+        return;
+    }
+
+    uint32_t queue_size = kMinEthPacketQueueSize;
+
+    // Create common (global) publisher for pointcloud
+    if (!global_pub_) {
+        std::string topic_name ("livox/lidar");
+        queue_size  = kMinEthPacketQueueSize * 8;  // shared queue size is 256
+        global_pub_ = CreatePublisher (transfer_format_, topic_name, queue_size);
+        DRIVER_INFO (*cur_node_, "Pre-allocated global pointcloud publisher: %s", topic_name.c_str ());
+    }
+
+    // Create common (global) publisher for IMU
+    if (!global_imu_pub_) {
+        std::string topic_name ("livox/imu");
+        queue_size      = kMinEthPacketQueueSize * 8;  // shared queue size is 256
+        global_imu_pub_ = CreatePublisher (kLivoxImuMsg, topic_name, queue_size);
+        DRIVER_INFO (*cur_node_, "Pre-allocated global IMU publisher: %s", topic_name.c_str ());
+    }
+
+    // If using multi-topic, pre-allocate publishers for each lidar
+    if (use_multi_topic_) {
+        for (uint32_t i = 0; i < lds_->lidar_count_; i++) {
+            LidarDevice *lidar = &lds_->lidars_[i];
+
+            // Pre-allocate pointcloud publisher for this lidar
+            if (!private_pub_[i]) {
+                char name_str[48];
+                memset (name_str, 0, sizeof (name_str));
+                std::string ip_string = IpNumToString (lidar->handle);
+                snprintf (name_str, sizeof (name_str), "livox/lidar_%s", ReplacePeriodByUnderline (ip_string).c_str ());
+                std::string topic_name (name_str);
+                queue_size      = kMinEthPacketQueueSize * 2;  // queue size is 64 for one lidar
+                private_pub_[i] = CreatePublisher (transfer_format_, topic_name, queue_size);
+                DRIVER_INFO (*cur_node_, "Pre-allocated pointcloud publisher for lidar %u: %s", i, topic_name.c_str ());
+            }
+
+            // Pre-allocate IMU publisher for this lidar
+            if (!private_imu_pub_[i]) {
+                char name_str[48];
+                memset (name_str, 0, sizeof (name_str));
+                std::string ip_string = IpNumToString (lidar->handle);
+                snprintf (name_str, sizeof (name_str), "livox/imu_%s", ReplacePeriodByUnderline (ip_string).c_str ());
+                std::string topic_name (name_str);
+                queue_size          = kMinEthPacketQueueSize * 2;  // queue size is 64 for one lidar
+                private_imu_pub_[i] = CreatePublisher (kLivoxImuMsg, topic_name, queue_size);
+                DRIVER_INFO (*cur_node_, "Pre-allocated IMU publisher for lidar %u: %s", i, topic_name.c_str ());
+            }
+        }
+    }
+}
+
 void Lddc::PublishPointcloud2 (LidarDataQueue *queue, uint8_t index) {
     while (!QueueIsEmpty (queue)) {
         StoragePacket pkg;
