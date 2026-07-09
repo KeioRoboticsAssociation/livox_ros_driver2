@@ -51,6 +51,13 @@ void LivoxLidarCallback::LidarInfoChangeCallback(const uint32_t handle,
     }
     LidarDevice *p_lidar = &(lds_lidar->lidars_[index]);
     p_lidar->lidar_type = kLivoxLidarType;
+    p_lidar->handle = handle;
+    // No per-lidar config is pending for a device not listed in the config
+    // file's IP list (e.g. Mid360s detected only via the type-based
+    // section), so it's ready to sample as soon as work mode/IMU are set
+    // below instead of waiting on SetDataType/Pattern/BlindSpot/DualEmit
+    // callbacks that will never fire for it.
+    p_lidar->connect_state = kConnectStateSampling;
   } else {
     // set the lidar according to the user-defined config
     const UserLivoxLidarConfig& config = lidar_device->livox_config;

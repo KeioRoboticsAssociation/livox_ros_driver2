@@ -136,6 +136,14 @@ bool QueueIsEmpty(LidarDataQueue *queue) {
 uint32_t QueuePushAny(LidarDataQueue *queue, uint8_t *data, const uint64_t base_time) {
   uint32_t wr_idx = queue->wr_idx & queue->mask;
   PointPacket* lidar_point_data = reinterpret_cast<PointPacket*>(data);
+  // Guard against a corrupted/garbage points_num (e.g. from stray UDP
+  // packets when a stale driver process is still bound to the same
+  // port) turning into a multi-GB resize() and crashing with bad_alloc.
+  if (lidar_point_data->points_num > kMaxPointsNumPerPacket) {
+    printf("QueuePushAny: drop packet with implausible points_num=%u (limit %u)\n",
+           lidar_point_data->points_num, kMaxPointsNumPerPacket);
+    return 0;
+  }
   queue->storage_packet[wr_idx].base_time = base_time;
   queue->storage_packet[wr_idx].points_num = lidar_point_data->points_num;
 

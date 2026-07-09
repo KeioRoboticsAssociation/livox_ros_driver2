@@ -31,7 +31,15 @@
 #include "comm/comm.h"
 
 namespace livox_ros {
-  
+
+// Upper bound on points_num accepted from a single lidar point-cloud
+// packet. A real Mid360 packet carries at most a few thousand points;
+// this generously caps it well above that so a corrupted/garbage
+// points_num (e.g. from stray packets of a stale driver process still
+// bound to the same UDP port) is rejected instead of causing a
+// multi-GB std::vector::resize() and crashing with std::bad_alloc.
+static const uint32_t kMaxPointsNumPerPacket = 100000;
+
 inline static bool IsPowerOf2(uint32_t size) {
   return (size != 0) && ((size & (size - 1)) == 0);
 }
