@@ -265,14 +265,24 @@ bool PubHandler::GetLidarId (LidarProtoType lidar_type, uint32_t handle, uint32_
 }
 
 uint64_t PubHandler::GetEthPacketTimestamp (uint8_t timestamp_type, uint8_t *time_stamp, uint8_t size) {
-    LdsStamp time;
-    memcpy (time.stamp_bytes, time_stamp, size);
-
-    if (timestamp_type == kTimestampTypeGptpOrPtp || timestamp_type == kTimestampTypeGps) {
-        return time.stamp;
+    uint64_t device_timestamp = 0;
+    if (time_stamp != nullptr && size >= sizeof (device_timestamp)) {
+        // Decode the wire value without union type-punning. The packet is
+        // little-endian on supported Livox devices and deployment hosts.
+        memcpy (&device_timestamp, time_stamp, sizeof (device_timestamp));
     }
 
-    return std::chrono::high_resolution_clock::now ().time_since_epoch ().count ();
+    if (timestamp_type == kTimestampTypeGptpOrPtp || timestamp_type == kTimestampTypeGps) {
+        return device_timestamp;
+    }
+
+    // ROS timestamps are nanoseconds since the system-clock epoch. The old
+    // high_resolution_clock::count() fallback assumed both its epoch and tick
+    // period, which the C++ standard does not guarantee.
+    return static_cast<uint64_t> (
+      std::chrono::duration_cast<std::chrono::nanoseconds> (
+        std::chrono::system_clock::now ().time_since_epoch ())
+        .count ());
 }
 
 /*******************************/

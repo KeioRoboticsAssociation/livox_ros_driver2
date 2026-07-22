@@ -134,17 +134,6 @@ typedef struct {
  uint8_t lidar_type {};
 } LidarSummaryInfo;
 
-/** 8bytes stamp to uint64_t stamp */
-typedef union {
-  struct {
-    uint32_t low;
-    uint32_t high;
-  } stamp_word;
-
-  uint8_t stamp_bytes[8];
-  int64_t stamp;
-} LdsStamp;
-
 #pragma pack(1)
 
 typedef struct {

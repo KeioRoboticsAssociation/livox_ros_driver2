@@ -72,6 +72,15 @@ ament_auto_add_library(${PROJECT_NAME} SHARED
   src/call_back/livox_lidar_callback.cpp
 )
 
+# The Livox packet path reads wire-format buffers that contain packed and
+# potentially unaligned fields. -O3 has caused corrupted LiDAR/IMU timestamps
+# on the target platform, while -O2 is stable. Keep this target at -O2 even
+# when the workspace is configured with more aggressive global flags, and do
+# not let strict-aliasing assumptions leak into the remaining vendor code.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(${PROJECT_NAME} PRIVATE -O2 -fno-strict-aliasing)
+endif()
+
 target_include_directories(${PROJECT_NAME} PRIVATE ${livox_sdk2_INCLUDE_DIRS})
 
 rosidl_get_typesupport_target(cpp_typesupport_target

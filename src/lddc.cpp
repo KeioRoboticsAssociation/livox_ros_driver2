@@ -251,19 +251,28 @@ void Lddc::InitPointcloud2Msg (const StoragePacket &pkg, PointCloud2 &cloud, uin
 
     cloud.header.stamp = rclcpp::Time (timestamp);
 
+    static_assert (sizeof (LivoxPointXyzrtlt) == 26, "unexpected Livox PointCloud2 layout");
     cloud.data.resize (pkg.points_num * sizeof (LivoxPointXyzrtlt));
     for (size_t i = 0; i < pkg.points_num; ++i) {
-        LivoxPointXyzrtlt point {};
-        point.x            = pkg.points[i].x;
-        point.y            = pkg.points[i].y;
-        point.z            = pkg.points[i].z;
-        point.reflectivity = pkg.points[i].intensity;
-        point.tag          = pkg.points[i].tag;
-        point.line         = pkg.points[i].line;
-        point.timestamp = static_cast<double> (pkg.points[i].offset_time);
-        memcpy (
-          cloud.data.data () + i * sizeof (LivoxPointXyzrtlt), &point,
-          sizeof (LivoxPointXyzrtlt));
+        // PointXYZRTLT has a FLOAT64 at byte offset 18. Assigning that member
+        // through the packed C++ struct can create an unaligned double store;
+        // serialize fields with memcpy so optimization level cannot change the
+        // behaviour.
+        uint8_t *dst = cloud.data.data () + i * sizeof (LivoxPointXyzrtlt);
+        const float x = pkg.points[i].x;
+        const float y = pkg.points[i].y;
+        const float z = pkg.points[i].z;
+        const float reflectivity = pkg.points[i].intensity;
+        const uint8_t tag = pkg.points[i].tag;
+        const uint8_t line = pkg.points[i].line;
+        const double point_timestamp = static_cast<double> (pkg.points[i].offset_time);
+        memcpy (dst + 0, &x, sizeof (x));
+        memcpy (dst + 4, &y, sizeof (y));
+        memcpy (dst + 8, &z, sizeof (z));
+        memcpy (dst + 12, &reflectivity, sizeof (reflectivity));
+        memcpy (dst + 16, &tag, sizeof (tag));
+        memcpy (dst + 17, &line, sizeof (line));
+        memcpy (dst + 18, &point_timestamp, sizeof (point_timestamp));
     }
 }
 
