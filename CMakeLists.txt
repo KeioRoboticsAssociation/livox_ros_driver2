@@ -72,6 +72,10 @@ ament_auto_add_library(${PROJECT_NAME} SHARED
   src/call_back/livox_lidar_callback.cpp
 )
 
+ament_auto_add_library(livox_imu_scaler_component SHARED
+  src/livox_imu_scaler.cpp
+)
+
 # The Livox packet path reads wire-format buffers that contain packed and
 # potentially unaligned fields. -O3 has caused corrupted LiDAR/IMU timestamps
 # on the target platform, while -O2 is stable. Keep this target at -O2 even
@@ -104,6 +108,11 @@ target_link_libraries(${PROJECT_NAME}
 rclcpp_components_register_node(${PROJECT_NAME}
   PLUGIN "livox_ros::DriverNode"
   EXECUTABLE ${PROJECT_NAME}_node
+)
+
+rclcpp_components_register_node(livox_imu_scaler_component
+  PLUGIN "livox_ros::LivoxImuScaler"
+  EXECUTABLE livox_imu_scaler_node
 )
 
 if(BUILD_TESTING)
