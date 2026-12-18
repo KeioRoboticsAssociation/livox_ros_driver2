@@ -13,6 +13,9 @@ output_type   = 0
 frame_id      = 'livox_frame'
 lvx_file_path = '/home/livox/livox_test.lvx'
 cmdline_bd_code = 'livox0000000001'
+time_sync_policy   = 'fallback' # time_type 0 (no PTP sync): 'fallback' publishes with the host receive time, 'require' drops IMU and points
+max_time_offset_ms = 50.0       # warn when device time differs from this PC's clock by more than this while synced
+publish_time_sync_diagnostics = True  # publish the time sync status of each lidar on /diagnostics at 1 Hz
 
 cur_path = os.path.split(os.path.realpath(__file__))[0] + '/'
 cur_config_path = cur_path + '../config'
@@ -29,7 +32,10 @@ livox_ros2_params = [
     {"frame_id": frame_id},
     {"lvx_file_path": lvx_file_path},
     {"user_config_path": user_config_path},
-    {"cmdline_input_bd_code": cmdline_bd_code}
+    {"cmdline_input_bd_code": cmdline_bd_code},
+    {"time_sync_policy": time_sync_policy},
+    {"max_time_offset_ms": max_time_offset_ms},
+    {"publish_time_sync_diagnostics": publish_time_sync_diagnostics}
 ]
 
 

@@ -186,6 +186,7 @@ typedef struct {
   uint32_t point_num;
   uint8_t data_type;
   uint8_t line_num;
+  uint8_t time_type;  /**< time_type of the packet, refer to TimestampType */
   uint64_t time_stamp;
   uint64_t point_interval;
   std::vector<uint8_t> raw_data;
