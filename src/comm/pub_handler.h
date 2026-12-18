@@ -39,6 +39,7 @@
 #include "livox_lidar_def.h"
 #include "livox_lidar_api.h"
 #include "comm/comm.h"
+#include "comm/time_sync_monitor.h"
 
 namespace livox_ros {
 
@@ -54,6 +55,9 @@ class LidarPubHandler {
   uint64_t GetRecentTimeStamp();
   uint32_t GetLidarPointCloudsSize();
   uint64_t GetLidarBaseTime();
+  // Drops the points collected so far (the frame under construction) and
+  // returns how many there were.
+  size_t DiscardPointClouds();
 
  private:
   void LivoxLidarPointCloudProcess(RawPacket & pkt);
@@ -77,7 +81,9 @@ class PubHandler {
  public:
   using PointCloudsCallback = std::function<void(PointFrame*, void *)>;
   using ImuDataCallback = std::function<void(ImuData*, void*)>;
-  using TimePoint = std::chrono::high_resolution_clock::time_point;
+  // Frame pacing without time sync. steady_clock does not jump when the PC
+  // clock is set, so frames keep coming at publish_freq.
+  using TimePoint = std::chrono::steady_clock::time_point;
 
   PubHandler() {}
 
@@ -92,6 +98,9 @@ class PubHandler {
   void ClearAllLidarsExtrinsicParams();
   void SetImuDataCallback(ImuDataCallback cb, void* client_data);
 
+  // Time sync policy, offset monitoring and status for /diagnostics.
+  TimeSyncMonitor& time_sync_monitor() { return time_sync_monitor_; }
+
  private:
   //thread to process raw data
   void RawDataProcess();
@@ -101,6 +110,11 @@ class PubHandler {
   std::condition_variable packet_condition_;
 
   //publish callback
+  // Tracks the time_type of each lidar's point stream. Returns false when the
+  // packet must be dropped (time_sync_policy=require and not synchronized).
+  bool HandlePointTimeType(uint32_t id, uint8_t time_type, LidarPubHandler& handler);
+  bool IsPointStreamSynced(uint32_t id) const;
+  bool AnyPointStreamUnsynced() const;
   void CheckTimer(uint32_t id);
   void PublishPointCloud();
   static void OnLivoxLidarPointCloudCallback(uint32_t handle, const uint8_t dev_type,
@@ -126,11 +140,14 @@ class PubHandler {
   uint64_t publish_interval_tolerance_ = 100000000; //100 ms
   uint64_t publish_interval_ms_ = 100; //100 ms
   TimePoint last_pub_time_;
+  bool nosync_timer_running_ = false;
 
   std::map<uint32_t, std::unique_ptr<LidarPubHandler>> lidar_process_handlers_;
   std::map<uint32_t, std::vector<PointXyzlt>> points_;
   std::map<uint32_t, LidarExtParameter> lidar_extrinsics_;
-  static std::atomic<bool> is_timestamp_sync_;
+  // time_type of the latest point packet of each lidar (frame thread only).
+  std::map<uint32_t, uint8_t> point_time_types_;
+  TimeSyncMonitor time_sync_monitor_;
   uint16_t lidar_listen_id_ = 0;
 };
 

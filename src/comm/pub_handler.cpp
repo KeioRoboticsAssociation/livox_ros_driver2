@@ -31,8 +31,6 @@
 
 namespace livox_ros {
 
-std::atomic<bool> PubHandler::is_timestamp_sync_;
-
 PubHandler &pub_handler () {
     static PubHandler handler;
     return handler;
@@ -99,19 +97,27 @@ void PubHandler::OnLivoxLidarPointCloudCallback (uint32_t handle, const uint8_t 
         return;
     }
 
-    if (data->time_type != kTimestampTypeNoSync) {
-        is_timestamp_sync_.store (true);
-    } else {
-        is_timestamp_sync_.store (false);
-    }
+    // Host clock at reception, to compare with the device clock while synced.
+    const int64_t host_rx_ns = static_cast<int64_t> (
+      std::chrono::duration_cast<std::chrono::nanoseconds> (
+        std::chrono::system_clock::now ().time_since_epoch ())
+        .count ());
 
     if (data->data_type == kLivoxLidarImuData) {
+        const uint64_t time_stamp = GetEthPacketTimestamp (data->time_type, data->timestamp, sizeof (data->timestamp));
+        self->time_sync_monitor_.OnPacket (handle, TimeSyncMonitor::Stream::kImu, data->time_type, time_stamp, host_rx_ns);
+        // IMU samples are independent of each other, so they simply follow the
+        // time_type of their own packet.
+        if (self->time_sync_monitor_.ShouldDrop (data->time_type)) {
+            self->time_sync_monitor_.OnDropped (handle, 1);
+            return;
+        }
         if (self->imu_callback_) {
             RawImuPoint *imu = (RawImuPoint *)data->data;
             ImuData      imu_data;
             imu_data.lidar_type = static_cast<uint8_t> (LidarProtoType::kLivoxLidarType);
             imu_data.handle     = handle;
-            imu_data.time_stamp = GetEthPacketTimestamp (data->time_type, data->timestamp, sizeof (data->timestamp));
+            imu_data.time_stamp = time_stamp;
             imu_data.gyro_x     = imu->gyro_x;
             imu_data.gyro_y     = imu->gyro_y;
             imu_data.gyro_z     = imu->gyro_z;
@@ -137,7 +143,9 @@ void PubHandler::OnLivoxLidarPointCloudCallback (uint32_t handle, const uint8_t 
     packet.data_type      = data->data_type;
     packet.point_num      = data->dot_num;
     packet.point_interval = data->time_interval * 100 / data->dot_num;  // ns
+    packet.time_type      = data->time_type;
     packet.time_stamp     = GetEthPacketTimestamp (data->time_type, data->timestamp, sizeof (data->timestamp));
+    self->time_sync_monitor_.OnPacket (handle, TimeSyncMonitor::Stream::kPoint, data->time_type, packet.time_stamp, host_rx_ns);
     uint32_t length       = data->length - sizeof (LivoxLidarEthernetPacket) + 1;
     packet.raw_data.insert (packet.raw_data.end (), data->data, data->data + length);
     {
@@ -164,8 +172,49 @@ void PubHandler::PublishPointCloud () {
     return;
 }
 
+bool PubHandler::IsPointStreamSynced (uint32_t id) const {
+    auto it = point_time_types_.find (id);
+    return it != point_time_types_.end () && IsSyncedTimeType (it->second);
+}
+
+bool PubHandler::AnyPointStreamUnsynced () const {
+    for (const auto &entry : point_time_types_) {
+        if (!IsSyncedTimeType (entry.second)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool PubHandler::HandlePointTimeType (uint32_t id, uint8_t time_type, LidarPubHandler &handler) {
+    auto it = point_time_types_.find (id);
+    if (it == point_time_types_.end ()) {
+        point_time_types_[id] = time_type;
+        time_sync_monitor_.OnFirstPointPacket (id, time_type);
+    } else if (it->second != time_type) {
+        // The time base changed (sync found or lost). The points collected so
+        // far are on the old base (device time vs host receive time), so a
+        // frame mixing them with the new ones would jump in time. Drop the
+        // partial frame and start a new one with this packet.
+        const uint8_t previous = it->second;
+        it->second             = time_type;
+        const size_t dropped   = handler.DiscardPointClouds ();
+        time_sync_monitor_.OnPointTimeTypeSwitch (id, previous, time_type, dropped);
+        if (!AnyPointStreamUnsynced ()) {
+            // Restart the host-clock pacing from scratch next time it is needed.
+            nosync_timer_running_ = false;
+        }
+    }
+
+    if (time_sync_monitor_.ShouldDrop (time_type)) {
+        time_sync_monitor_.OnDropped (id, 1);
+        return false;
+    }
+    return true;
+}
+
 void PubHandler::CheckTimer (uint32_t id) {
-    if (PubHandler::is_timestamp_sync_.load ()) {  // Enable time synchronization
+    if (IsPointStreamSynced (id)) {  // Time synchronized: frames follow the device clock
         auto    &process_handler = lidar_process_handlers_[id];
         uint64_t recent_time_ms  = process_handler->GetRecentTimeStamp () / kRatioOfMsToNs;
         if ((recent_time_ms % publish_interval_ms_ != 0) || recent_time_ms == 0) {
@@ -194,22 +243,30 @@ void PubHandler::CheckTimer (uint32_t id) {
             PublishPointCloud ();
             frame_.lidar_num = 0;
         }
-    } else {  // Disable time synchronization
-        auto now_time = std::chrono::high_resolution_clock::now ();
+    } else {  // No time synchronization: frames follow the host clock
+        auto now_time = std::chrono::steady_clock::now ();
         // First Set
-        static bool first = true;
-        if (first) {
+        if (!nosync_timer_running_) {
+            last_pub_time_        = now_time;
+            nosync_timer_running_ = true;
+            return;
+        }
+        const auto interval = std::chrono::nanoseconds (publish_interval_);
+        if (now_time - last_pub_time_ < interval) {
+            return;
+        }
+        last_pub_time_ += interval;
+        if (now_time - last_pub_time_ >= interval) {
+            // Fell behind (e.g. the process stalled): do not publish a burst of
+            // tiny frames to catch up.
             last_pub_time_ = now_time;
-            first          = false;
-            return;
         }
-        if (now_time - last_pub_time_ < std::chrono::nanoseconds (publish_interval_)) {
-            return;
-        }
-        last_pub_time_ += std::chrono::nanoseconds (publish_interval_);
         for (auto &process_handler : lidar_process_handlers_) {
+            uint32_t handle = process_handler.first;
+            if (IsPointStreamSynced (handle)) {
+                continue;  // synchronized lidars are framed on their device clock
+            }
             frame_.base_time[frame_.lidar_num] = process_handler.second->GetLidarBaseTime ();
-            uint32_t handle                    = process_handler.first;
             points_[handle].clear ();
             process_handler.second->GetLidarPointClouds (points_[handle]);
             if (points_[handle].empty ()) {
@@ -222,8 +279,10 @@ void PubHandler::CheckTimer (uint32_t id) {
             lidar_point.points       = points_[handle].data ();
             frame_.lidar_num++;
         }
-        PublishPointCloud ();
-        frame_.lidar_num = 0;
+        if (frame_.lidar_num != 0) {
+            PublishPointCloud ();
+            frame_.lidar_num = 0;
+        }
     }
     return;
 }
@@ -250,6 +309,9 @@ void PubHandler::RawDataProcess () {
         auto &process_handler = lidar_process_handlers_[id];
         if (lidar_extrinsics_.find (id) != lidar_extrinsics_.end ()) {
             lidar_process_handlers_[id]->SetLidarsExtParam (lidar_extrinsics_[id]);
+        }
+        if (!HandlePointTimeType (id, raw_data.time_type, *process_handler)) {
+            continue;  // time_sync_policy=require and the lidar is not synchronized
         }
         process_handler->PointCloudProcess (raw_data);
         CheckTimer (id);
@@ -299,6 +361,13 @@ uint64_t LidarPubHandler::GetLidarBaseTime () {
 void LidarPubHandler::GetLidarPointClouds (std::vector<PointXyzlt> &points_clouds) {
     std::lock_guard<std::mutex> lock (mutex_);
     points_clouds.swap (points_clouds_);
+}
+
+size_t LidarPubHandler::DiscardPointClouds () {
+    std::lock_guard<std::mutex> lock (mutex_);
+    const size_t count = points_clouds_.size ();
+    points_clouds_.clear ();
+    return count;
 }
 
 uint64_t LidarPubHandler::GetRecentTimeStamp () {
