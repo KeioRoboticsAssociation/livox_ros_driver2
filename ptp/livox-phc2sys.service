@@ -1,0 +1,23 @@
+[Unit]
+Description=Keep the NIC clock equal to the system clock for the Livox PTP grandmaster (phc2sys)
+Documentation=man:phc2sys(8)
+# Hardware time stamping only: ptp4l distributes the NIC clock (PHC), and this
+# keeps it equal to the system clock (UTC). Not needed in software mode.
+After=livox-ptp4l.service
+Wants=livox-ptp4l.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/default/livox-ptp
+# -s CLOCK_REALTIME -c NIC: the system clock is the source, the NIC clock follows.
+# -O 0: no TAI-UTC offset, so the Mid-360 receives UTC like ROS time.
+# -S 0.1: if the system clock jumps by more than 0.1 s, step the NIC clock too
+#         instead of slewing it for a long time.
+# -u 10: log rms / max offset every 10 updates.
+ExecStart=/usr/sbin/phc2sys -s CLOCK_REALTIME -c ${LIVOX_PTP_IFACE} -O 0 -S 0.1 -u 10 -m -q
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

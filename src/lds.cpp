@@ -75,6 +75,11 @@ void Lds::ResetLds(uint8_t data_src) {
 
 void Lds::RequestExit() {
   request_exit_ = true;
+  // Wake the publish threads: without lidar data (no lidar, or no time sync
+  // with time_sync_policy=require) they would wait on the semaphores forever
+  // and the node could not shut down.
+  pcd_semaphore_.Signal();
+  imu_semaphore_.Signal();
 }
 
 bool Lds::IsAllQueueEmpty() {

@@ -1,0 +1,10 @@
+# Settings for livox-ptp4l.service and livox-phc2sys.service.
+# Installed to /etc/default/livox-ptp by install.sh. After editing, run:
+#   sudo systemctl restart livox-ptp4l livox-phc2sys
+#
+# LIVOX_PTP_IFACE: the network interface the Mid-360 is connected to.
+# LIVOX_PTP_MODE:  hardware (the NIC has a PTP hardware clock, see `ethtool -T`)
+#                  or software. In software mode livox-phc2sys is not needed:
+#                  disable it with `sudo systemctl disable --now livox-phc2sys`.
+LIVOX_PTP_IFACE=@IFACE@
+LIVOX_PTP_MODE=@MODE@

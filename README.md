@@ -105,6 +105,11 @@ All internal parameters of Livox_ros_driver2 are in the launch file. Below are d
 | publish_freq | Set the frequency of point cloud publish <br>Floating-point data type, recommended values 5.0, 10.0, 20.0, 50.0, etc. The maximum publish frequency is 100.0 Hz.| 10.0    |
 | multi_topic  | If the LiDAR device has an independent topic to publish pointcloud data<br>0 -- All LiDAR devices use the same topic to publish pointcloud data<br>1 -- Each LiDAR device has its own topic to publish point cloud data | 0       |
 | xfer_format  | Set pointcloud format<br>0 -- Livox pointcloud2(PointXYZRTLT) pointcloud format<br>1 -- Livox customized pointcloud format<br>2 -- Standard pointcloud2 (pcl :: PointXYZI) pointcloud format in the PCL library (just for ROS) | 0       |
+| time_sync_policy | What to do while the LiDAR is not time-synchronized (packet time_type 0)<br>fallback -- publish IMU and points stamped with the host receive time<br>require -- drop IMU and points until PTP / GPS sync is detected | fallback |
+| max_time_offset_ms | While synchronized, warn (every 5 s) when the device time differs from the host clock by more than this. Timestamps are never modified | 50.0 |
+| publish_time_sync_diagnostics | Publish the time sync state of each LiDAR on /diagnostics at 1 Hz | true |
+
+  **PTP time sync:** to stamp IMU and points with the Mid-360's own clock, make the host the PTP grandmaster with the files in [ptp/](ptp/README.md). When the time_type of a LiDAR changes (sync found or lost), the frame under construction is dropped so that no frame mixes host time and device time.
 
   **Note :**
 

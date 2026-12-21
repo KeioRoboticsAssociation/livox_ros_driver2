@@ -1,0 +1,16 @@
+[Unit]
+Description=PTP grandmaster for the Livox Mid-360 (ptp4l)
+Documentation=man:ptp4l(8)
+After=network.target
+# Keep retrying, e.g. while a USB network adapter is not plugged in yet.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/default/livox-ptp
+ExecStart=/usr/sbin/ptp4l -f /etc/linuxptp/ptp4l_mid360.conf -i ${LIVOX_PTP_IFACE} --time_stamping=${LIVOX_PTP_MODE} -m -q
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
